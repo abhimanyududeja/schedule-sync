@@ -850,7 +850,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026112801;
+const APP_V = 2026112802;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1012,13 +1012,14 @@ function dayLimits(w, iso){
   [...mine].sort((a, b) => a.day - b.day || a.start - b.start).forEach(e => {
     const s = e.day * 1440 + e.start, en = e.day * 1440 + e.end, r = runs[runs.length - 1];
     // a shift split at midnight (an 11pm-7am D shift) is still one block
-    if(r && s <= r.end){ if(!(s === r.end && e.start === 0)) r.n++; r.end = Math.max(r.end, en); }
-    else runs.push({start: s, end: en, n: 1});
+    if(r && s <= r.end){ if(!(s === r.end && e.start === 0)) r.n++; r.end = Math.max(r.end, en); r.brk = r.brk && jobHas(e.kind, "brk"); }
+    else runs.push({start: s, end: en, n: 1, brk: jobHas(e.kind, "brk")});
   });
   runs.forEach(r => {
     const len = r.end - r.start, when = DAYS[Math.floor(r.start / 1440)] + (Math.floor((r.end - 1) / 1440) > Math.floor(r.start / 1440) ? "–" + DAYS[Math.floor((r.end - 1) / 1440) % 7] : "");
     if(len > RUN_MAX) out.push(`${when}: ${dur(len)} in a row, over the 8h limit`);
-    else if(len > RUN_BREAK && r.n > 1) out.push(`${when}: ${dur(len)} in a row, so take a 30m unpaid break in it`);
+    // a job that builds the unpaid break into its shifts gives it on its own
+    else if(len > RUN_BREAK && r.n > 1 && !r.brk) out.push(`${when}: ${dur(len)} in a row, so take a 30m unpaid break in it`);
   });
   return out;
 }
