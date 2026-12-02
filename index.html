@@ -863,7 +863,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026120302;
+const APP_V = 2026120303;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1738,7 +1738,19 @@ function intersect(p, q){
    through the year does not appear in every week before it existed. */
 const weekEvents = (iso) => S.events.filter(e =>
   e.week === null ? (!e.from || iso >= e.from) && (!e.to || iso <= e.to) && !(e.skip && e.skip.includes(iso)) : e.week === iso);
-const busyOf = (who,d) => merge(weekEvents(VIEW).filter(e => e.person===who && e.day===d).map(e => [e.start,e.end]));
+/* A trip everyone shown is on together (same name, same hours) is time together,
+   so it doesn't make anyone busy; anything else in it, like a meeting, still does. */
+function sharedAway(d){
+  const ppl = shownPeople(); if(ppl.length < 2) return [];
+  const per = ppl.map(w => weekEvents(VIEW).filter(e => e.person === w && e.day === d && placeGroup(e.kind) === "away"));
+  return merge([...new Set(per[0].map(e => e.title))].flatMap(t =>
+    per.map(list => merge(list.filter(e => e.title === t).map(e => [e.start, e.end]))).reduce((p, q) => intersect(p, q))));
+}
+function busyOf(who, d){
+  const mine = weekEvents(VIEW).filter(e => e.person === who && e.day === d), span = e => [e.start, e.end];
+  const away = mine.filter(e => placeGroup(e.kind) === "away"), shared = away.length ? sharedAway(d) : [];
+  return merge(mine.filter(e => placeGroup(e.kind) !== "away").map(span).concat(subtract(merge(away.map(span)), shared)));
+}
 /* A blank or inverted waking window would silently zero out the whole week,
    so fall back to the full day and let badWake() surface the problem. */
 function awake(who){
