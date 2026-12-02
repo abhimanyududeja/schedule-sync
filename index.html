@@ -323,6 +323,16 @@
     border-radius:8px;color:var(--text);font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
   .slipform input::-webkit-outer-spin-button,.slipform input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
   .slipform input:focus{outline:none;border-color:var(--a)}
+  .slippaste{margin-bottom:12px}
+  .slippaste summary{cursor:pointer;color:var(--dim);font-size:13px}
+  .slippaste summary b{color:var(--text)}
+  .slippaste textarea{width:100%;margin-top:10px;font:inherit;font-size:13px;resize:vertical;min-height:70px}
+  .slipread{margin-top:10px;font-size:13px;line-height:1.55;color:var(--dim)}
+  .slipread b{color:var(--text)}
+  .slipread .ok{color:var(--free)} .slipread .off{color:var(--warn)}
+  .slipread .lines{margin:6px 0;padding-left:16px}
+  .slipread .row{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .paysum{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
   .payask .note{margin-bottom:12px;padding:12px 14px;position:relative}
   .payask .pahead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;color:var(--dim);font-size:13px;padding-right:30px}
   .payask .pahead b{font-size:14px}
@@ -656,6 +666,9 @@
 <!-- ============ PAY ============ -->
 <section class="view" id="v-pay">
   <div class="payask" id="payAskPay"></div>
+  <details class="note slippaste" id="slipPaste"><summary><b>Paste a payslip</b> · select the whole payslip page, copy it, paste it here</summary>
+    <textarea id="slipText" rows="4" placeholder="Paste the payslip here. Only the amounts are kept: names, addresses and bank details are never saved."></textarea>
+    <div id="slipRead"></div></details>
   <div class="note" id="payNote"></div>
   <div class="hours" id="pay"></div>
   <button type="button" class="note tolink" data-goto="taxes">Month by month, tax held back and your estimated refund are under <b>Taxes →</b></button>
@@ -850,7 +863,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026112802;
+const APP_V = 2026120201;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2966,6 +2979,126 @@ function renderPay(force){
     : `Open <b>Jobs and pay</b> under each of you: add your jobs and their hourly rates, then how you're paid. The paychecks work themselves out.`;
   if(refocus){ const n = host.querySelector(refocus); if(n){ n.closest("details") && (n.closest("details").open = true); n.focus(); } }
 }
+/* ---- reading a pasted payslip ----
+   Payslip pages copy out in one of two shapes: "Gross Pay 663.00 4,070.75"
+   on one line, or (tables copied out of a web page) every cell on its own
+   line, headers first and the row of numbers after them. Both are read here.
+   The first amount after a label is this paycheck; a second one is the
+   year to date. Nothing but the numbers ever leaves this function. */
+function parseSlip(text){
+  const L = String(text || "").split(/\r?\n/).map(x => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const num = x => { const m = /^\(?-?\$?\s?([\d,]+\.\d{2})\)?$/.exec(x || ""); return m ? +m[1].replace(/,/g, "") : null; };
+  const amts = x => (x.match(/\$?\s?\d[\d,]*\.\d{2}\b/g) || []).map(v => +v.replace(/[$,\s]/g, ""));
+  const after = (re, skip) => {
+    for(let i = 0; i < L.length; i++){
+      if(!re.test(L[i]) || (skip && skip.test(L[i]))) continue;
+      const same = amts(L[i].replace(re, ""));
+      if(same.length) return same[0];
+      const n = num(L[i + 1]); if(n != null) return n;
+    }
+    return null;
+  };
+  // a totals table copied cell by cell: its headers, then a "Current" row of numbers
+  const tbl = {};
+  L.forEach((x, i) => {
+    if(!/^(current|this period)$/i.test(x)) return;
+    const heads = L.slice(Math.max(0, i - 24), i).filter(h => /gross|net pay|taxes|deductions/i.test(h) && num(h) == null && !/totals/i.test(h));
+    const vals = []; for(let j = i + 1; j < L.length && num(L[j]) != null; j++) vals.push(num(L[j]));
+    if(heads.length && vals.length >= heads.length) heads.forEach((h, k) => { const key = h.toLowerCase(); if(!(key in tbl)) tbl[key] = vals[k]; });
+  });
+  const fromTbl = re => { const k = Object.keys(tbl).find(h => re.test(h)); return k ? tbl[k] : null; };
+  const skipWages = /taxable|wages|ytd only/i;
+  const g = fromTbl(/gross/) ?? after(/\b(total )?gross( pay| earnings| wages)?\b/i, skipWages);
+  const n = fromTbl(/net pay/) ?? after(/\bnet (pay|amount|check)\b|\btake.?home\b/i, skipWages);
+  const f = after(/\bfederal (income )?(withholding|tax|income tax)\b|\bfed(eral)? (w\/?h|income)\b|\bfitw?\b/i, skipWages);
+  const st = after(/\b(state|[a-z]{2}) (state )?(income )?(tax|withholding)\b|\bsitw?\b/i, /taxable|wages|federal/i);
+  // lines that pay hours at a rate: hours x rate = amount, on one line or on three in a row
+  const lines = [];
+  const label = i => { for(let j = i - 1; j >= 0 && j > i - 4; j--) if(num(L[j]) == null && !/\d{1,2}\/\d{1,2}\/\d{2,4}/.test(L[j])) return L[j]; return ""; };
+  const fits = (h, r, a) => h > 0 && h < 200 && r > 0 && r < 500 && Math.abs(h * r - a) < 0.02;
+  L.forEach((x, i) => {
+    const v = amts(x);
+    for(let k = 0; k + 2 < v.length; k++) if(fits(v[k], v[k + 1], v[k + 2])){ lines.push({what: x.replace(/[\d$.,\/\s-]+$/,"").replace(/\s[\d$.,\/-]+.*$/,"").trim() || label(i), h: v[k], r: v[k + 1], a: v[k + 2]}); return; }
+    const a = num(x), b = num(L[i + 1]), c = num(L[i + 2]);
+    if(a != null && b != null && c != null && num(L[i - 1]) == null && fits(a, b, c)) lines.push({what: label(i), h: a, r: b, a: c});
+  });
+  // the payday: a date next to "check date" or "pay date", else the latest date on it
+  const dates = [];
+  L.forEach(x => { for(const m of x.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})\b/g))
+    dates.push(m[1] ? new Date(+m[3], +m[1] - 1, +m[2]) : new Date(+m[4], +m[5] - 1, +m[6])); });
+  const labelled = (() => { for(let i = 0; i < L.length; i++) if(/\b(check|pay|payment|deposit) date\b/i.test(L[i])){
+    const m = L[i].match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); if(m) return new Date(+m[3], +m[1] - 1, +m[2]); } return null; })();
+  const day = labelled || (dates.length ? new Date(Math.max(...dates)) : null);
+  return {g, n, f, s: st, lines, day, text: L.join(" ").toLowerCase()};
+}
+/* Which paycheck a payslip is for: one whose payday is within three days of
+   the payslip's, for whoever's name is on it when both of you are paid then. */
+function slipCheck(sl){
+  if(!sl.day) return null;
+  const lo = addDays(sl.day, -3), hi = addDays(sl.day, 3);
+  const all = people().flatMap(w => paychecksFor(w, lo, hi).filter(c => !c.pr.cash && c.pr.cycle !== "day").map(c => ({...c, w})));
+  const named = all.filter(c => nameOf(c.w) && sl.text.includes(nameOf(c.w).toLowerCase()));
+  const pool = named.length ? named : all;
+  // nearest payday first; between paychecks on the same day, the one closest in amount
+  const off = c => sl.g == null ? 0 : Math.abs((c.actual ? c.estGross : c.gross) - sl.g);
+  return pool.sort((a, b) => Math.abs(a.payday - sl.day) - Math.abs(b.payday - sl.day) || off(a) - off(b))[0] || null;
+}
+let SLIPREAD = null;
+function renderSlipRead(){
+  const host = $("#slipRead"); if(!host) return;
+  const sl = SLIPREAD;
+  if(!sl){ host.innerHTML = ""; return; }
+  const c = slipCheck(sl), m = v => v == null ? "<span class=\"off\">not found</span>" : money(v);
+  const ok = sl.g > 0 && sl.n > 0 && sl.n <= sl.g && (sl.f == null || sl.s == null || sl.f + sl.s <= sl.g - sl.n + .005);
+  const est = c ? (c.actual ? c.estGross : c.gross) : null, d = est != null && sl.g != null ? Math.round((sl.g - est) * 100) / 100 : null;
+  const cmp = d == null ? "" : !c.mins && !c.actual ? "" : Math.abs(d) < 1
+    ? `<span class="ok">Matches the calendar (${money(est)} expected).</span>`
+    : `<span class="off">${money(Math.abs(d))} ${d > 0 ? "more" : "less"} than the calendar expected (${money(est)}).</span> ${d < 0 ? "Check the hours and rates below against your shifts." : "Probably a late stay or a shift that isn't on the calendar."}`;
+  host.className = "slipread";
+  host.innerHTML = `${c ? `<b>${escapeHTML(nameOf(c.w))} · ${escapeHTML(c.pr.label)} · ${shortDate(c.payday)}</b> for ${span(c.start, c.end)}${c.actual ? " (replaces the payslip already saved)" : ""}<br>`
+      : `<span class="off">Couldn't match this to a paycheck${sl.day ? " around " + shortDate(sl.day) : ": no date found on it"}.</span><br>`}
+    Before tax ${m(sl.g)} · after tax ${m(sl.n)} · federal ${m(sl.f)} · state ${m(sl.s)}<br>${cmp}
+    ${sl.lines.length ? `<ul class="lines">${sl.lines.map(x => `<li>${escapeHTML(x.what || "Pay")}: ${+x.h.toFixed(2)}h × ${money(x.r)} = ${money(x.a)}</li>`).join("")}</ul>` : ""}
+    <div class="row">${c && ok ? `<button type="button" class="btn sm" id="slipSave">Save to this paycheck</button>`
+      : `<span class="off">${!ok ? "Before and after tax are needed, and after tax can't be more than before." : ""}</span> Or type it in with <b>+ Payslip</b> on the paycheck below.`}
+      <button type="button" class="btn ghost sm" id="slipClear">Clear</button></div>`;
+}
+$("#slipText").addEventListener("input", () => {
+  const t = $("#slipText").value;
+  SLIPREAD = t.trim() ? parseSlip(t) : null; renderSlipRead();
+});
+document.addEventListener("click", ev => {
+  const t = ev.target.closest && ev.target.closest("#slipSave, #slipClear");
+  if(!t) return;
+  if(t.id === "slipSave"){
+    const sl = SLIPREAD, c = sl && slipCheck(sl); if(!c) return;
+    const raw = JSON.parse(JSON.stringify(S.pay));
+    raw.actual[c.w][checkKey(c)] = {g: sl.g, n: sl.n, ...(sl.f != null && sl.s != null ? {f: sl.f, s: sl.s} : {})};
+    S.pay = normPay(raw); S.pm = Date.now(); save(); syncSoon(); renderAll();
+  }
+  $("#slipText").value = ""; SLIPREAD = null; renderSlipRead();
+  if(t.id === "slipSave") $("#slipRead").innerHTML = "Saved. Only the amounts were kept.";
+});
+
+/* ---- payday summary: once what landed is known, one line on what it came to ---- */
+function paydaySums(){
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const seen = askSeen();
+  return people().flatMap(w => paychecksFor(w, addDays(today, -4), today).map(c => ({...c, w})))
+    .filter(c => c.actual && !c.pr.cash && seen["sum|" + c.w + "|" + checkKey(c)] !== "no");
+}
+function sumLine(c){
+  const held = c.gross - c.net, pct = c.gross ? held / c.gross * 100 : 0;
+  const parts = c.f != null ? [["federal", c.f], ["state", c.s], ["other", Math.max(0, held - c.f - c.s)]].filter(([, v]) => v >= 0.01) : [];
+  const per = c.mins ? c.net / (c.mins / 60) : 0;
+  const est = c.estGross, d = est != null ? c.gross - est : 0;
+  return `<div class="note"><div class="pahead paysum"><b>Paid ${shortDate(c.payday)}: ${escapeHTML(nameOf(c.w))} · ${money(c.net)} landed</b>
+      <span>${c.mins ? dur(c.mins) + " worked" : ""}${per ? " · about " + money(per) + "/h after tax" : ""} · ${pct.toFixed(1)}% went to tax${
+        parts.length ? " (" + parts.map(([k, v]) => k + " " + money(v)).join(", ") + ")" : ""}${
+        Math.abs(d) >= 1 ? ` · ${money(Math.abs(d))} ${d > 0 ? "more" : "less"} than the calendar expected` : ""}</span>
+      <button type="button" class="x paskip" data-ask="sum|${c.w}|${checkKey(c)}" title="Hide this">✕</button></div></div>`;
+}
+
 /* On payday, and for ten days after, each paycheck the app worked out asks
    what actually landed, so the Taxes tab runs on real figures. "Not yet"
    hides it until tomorrow; the cross stops asking about that paycheck. */
@@ -2980,10 +3113,10 @@ function paydayAsks(){
     .slice(0, 3);
 }
 function renderPayAsk(){
-  const list = paydayAsks();
+  const list = paydayAsks(), sums = paydaySums();
   $$(".payask").forEach(host => {
     if(host.contains(document.activeElement) && document.activeElement.matches("input")) return;
-    host.innerHTML = list.map(c => `<div class="note"><div class="pahead"><b>Payday: ${escapeHTML(nameOf(c.w))} · ${escapeHTML(c.pr.label)}</b>
+    host.innerHTML = sums.map(sumLine).join("") + list.map(c => `<div class="note"><div class="pahead"><b>Payday: ${escapeHTML(nameOf(c.w))} · ${escapeHTML(c.pr.label)}</b>
         <span>${shortDate(c.payday)} · for ${span(c.start, c.end)} · about ${money(c.net)} after tax</span>
         <button type="button" class="x paskip" data-ask="${c.w}|${checkKey(c)}" title="Don't ask about this paycheck">✕</button></div>
       <div class="slipform" data-w="${c.w}" data-key="${checkKey(c)}">

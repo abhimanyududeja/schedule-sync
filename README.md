@@ -17,8 +17,10 @@ It runs in the browser as a single HTML file, with no build step and no account.
   minimum for a job if it asks for one, and warnings when a new shift would go over the cap
   or an overnight runs into a morning class.
 - **Pay**: each paycheck on its real payday, before and after tax, which job it's from, and the
-  real figures from a payslip once you type them in. Set up your own jobs, rates, pay schedule and tax.
-  On payday it asks what landed, so the numbers stay real without digging through statements later.
+  real figures from a payslip once you paste or type it in. Paste a whole payslip page and it reads the
+  amounts, finds the paycheck and says if it differs from your shifts (only the amounts are kept).
+  Set up your own jobs, rates, pay schedule and tax.
+  On payday it asks what landed, then sums it up: hours, what you made per hour and how much went to tax.
 - **Taxes**: what you've earned and taken home month by month, tax held back, how close you are to
   the Massachusetts $8,000 line and the federal standard deduction, an estimated refund, and a CSV export.
 - **Photo / Paste**: read a schedule from a screenshot or pasted text.
