@@ -865,7 +865,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026120401;
+const APP_V = 2026120402;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1011,6 +1011,9 @@ const breakDaysIn = iso => [0,1,2,3,4,5,6].filter(i => breakDay(isoOf(addDays(pa
 // class days stay under the usual cap, and everything together stays under 40h
 const WEEK_MAX = 40 * 60;
 const campusWeek = (w, iso) => Object.entries(hoursFor(w, iso)).filter(([k]) => placeGroup(k) === "campus").reduce((t, [, v]) => t + v.mins, 0);
+// the 40h only matters in a week whose break days could take it past 40h: with
+// one break day (20h + 12h at most) it can never be reached, so it isn't shown
+const ceilingMatters = (w, iso) => capOf(w).h * 60 + breakDaysIn(iso).length * DAY_MAX > WEEK_MAX;
 const partBreak = (w, iso) => !!capOf(w).h && capOf(w).scope !== "all" && !capOff(w, iso) && breakDaysIn(iso).length > 0;
 /* Limits on a single day that a break never lifts: on-campus work at most 8h
    in a row, 12h in a day, and anything over 6h in a row needs a 30-minute unpaid
@@ -2160,7 +2163,7 @@ function openEdit(e, isNew){
 function shiftImpact(cands, drop = new Set()){
   if(!cands.length || !(cands[0].end > cands[0].start)) return "";
   const w = cands[0].person, iso = cands[0].week || VIEW, real = S.events;
-  const pb = partBreak(w, iso);
+  const pb = partBreak(w, iso), ceil = pb && ceilingMatters(w, iso);
   const b = {campus: cappedOf(w, iso), wk: pb ? campusWeek(w, iso) : 0, gross: payFor(w, iso).gross}, limBefore = new Set(dayLimits(w, iso));
   let a, tired, lim;
   S.events = real.filter(x => !drop.has(x.id)).concat(cands.map((c, i) => ({...c, id: "~" + i, week: c.week === null ? null : iso})));
@@ -2171,9 +2174,9 @@ function shiftImpact(cands, drop = new Set()){
   if(pb && (dc || a.wk !== b.wk)){
     const cap = capOf(w).h * 60, d = a.wk - b.wk;
     const cls1 = dc ? `class days ${dur(a.campus)} of ${dur(cap)}${a.campus > cap ? ", " + dur(a.campus - cap) + " over" : ""}` : "on a break day";
-    if(a.campus > cap || a.wk > WEEK_MAX) cls += " bad";
-    bits.push(`${d >= 0 ? "+" : "−"}${dur(Math.abs(d))} on campus → ${cls1} · week ${dur(a.wk)} of ${dur(WEEK_MAX)}${
-      a.wk > WEEK_MAX ? ", " + dur(a.wk - WEEK_MAX) + " over" : ""}`);
+    if(a.campus > cap || (ceil && a.wk > WEEK_MAX)) cls += " bad";
+    bits.push(`${d >= 0 ? "+" : "−"}${dur(Math.abs(d))} on campus → ${cls1}${ceil ? ` · week ${dur(a.wk)} of ${dur(WEEK_MAX)}${
+      a.wk > WEEK_MAX ? ", " + dur(a.wk - WEEK_MAX) + " over" : ""}` : ""}`);
   }
   else if(dc){
     const sign = dc > 0 ? "+" : "−";
@@ -2612,7 +2615,8 @@ function renderHours(){
     const c = capOf(w), cap = c.h * 60, free = capOff(w, VIEW);
     const counted = c.scope === "all" ? split.campus + split.off + split.coop : cappedOf(w, VIEW);
     const brk = c.scope === "all" || free ? [] : breakDaysIn(VIEW), brkMins = brk.length ? split.campus - counted : 0;
-    const over = !free && (counted > cap || (brk.length > 0 && split.campus > WEEK_MAX));
+    const ceil = brk.length > 0 && ceilingMatters(w, VIEW);
+    const over = !free && (counted > cap || (ceil && split.campus > WEEK_MAX));
     const mn = minOf(w), need = mn ? mn.h * 60 : 0, inMin = minWeek(w, VIEW);
     const got = mn ? (rows.find(([k]) => k === mn.k) || [0, {mins:0}])[1].mins : 0;
     const alerts = [
@@ -2627,13 +2631,13 @@ function renderHours(){
       `<h3><span class="dot ${w}"></span>${escapeHTML(nameOf(w))}<span class="hsub">${weekDates(VIEW)}</span></h3>
        <div class="tot${over ? " over" : ""}">
          <span class="totlbl">${c.scope === "all" ? "All work" : "On campus"}</span>
-         ${brk.length ? dur(split.campus) : dur(counted)}<span class="est">${!c.h ? "no cap set" : free ? "break week" : "of " + dur(brk.length ? WEEK_MAX : cap)}</span>
-         ${c.h ? `<div class="cap${free ? " open" : ""}"><i style="width:${free ? 100 : Math.min(100, (brk.length ? split.campus / WEEK_MAX : counted / cap) * 100)}%"></i></div>` : ""}
+         ${ceil ? dur(split.campus) : dur(counted)}<span class="est">${!c.h ? "no cap set" : free ? "break week" : "of " + dur(ceil ? WEEK_MAX : cap)}</span>
+         ${c.h ? `<div class="cap${free ? " open" : ""}"><i style="width:${free ? 100 : Math.min(100, (ceil ? split.campus / WEEK_MAX : counted / cap) * 100)}%"></i></div>` : ""}
          <small>${!c.h ? "Set a weekly cap under Settings → People" : free ? "University break: no cap this week"
            : brk.length ? `<b>${dayRun(DAYS.map((_, i) => i).filter(i => !brk.includes(i)))}</b>, class days: ${dur(counted)} of ${dur(cap)} · ${
                counted > cap ? dur(counted - cap) + " over" : counted === cap ? "full" : dur(cap - counted) + " left"}<br><b>${dayRun(brk)}</b>, break days: ${
-               dur(brkMins)} · no ${dur(cap)} limit, ${DAY_MAX / 60}h a day at most<br><b>Whole week</b>: ${
-               split.campus > WEEK_MAX ? dur(split.campus - WEEK_MAX) + " over" : dur(WEEK_MAX - split.campus) + " left"} under the ${dur(WEEK_MAX)} ceiling<br><span class="faint">Over ${dur(WEEK_MAX)} needs written permission. Whether ${dur(cap)} covers only the class days is your employer's call: check before going past it.</span>`
+               dur(brkMins)} · doesn't count toward the ${dur(cap)}, ${DAY_MAX / 60}h a day at most${ceil ? `<br><b>Whole week</b>: ${
+               split.campus > WEEK_MAX ? dur(split.campus - WEEK_MAX) + " over" : dur(WEEK_MAX - split.campus) + " left"} under the ${dur(WEEK_MAX)} ceiling<br><span class="faint">Over ${dur(WEEK_MAX)} needs written permission. Whether ${dur(cap)} covers only the class days is your employer's call: check before going past it.</span>` : ""}`
            : over ? `${dur(counted - cap)} over the cap`
            : counted === cap ? "Right at the cap" : `${dur(cap - counted)} left this week`}</small></div>
        ${alerts.map(a => `<div class="alert">${escapeHTML(a)}</div>`).join("")}${
@@ -2657,7 +2661,7 @@ function renderHours(){
     host.appendChild(card);
   });
   const over = people().flatMap(w => {
-    const c = capOf(w), m = cappedOf(w, VIEW), wk = partBreak(w, VIEW) ? campusWeek(w, VIEW) : 0;
+    const c = capOf(w), m = cappedOf(w, VIEW), wk = partBreak(w, VIEW) && ceilingMatters(w, VIEW) ? campusWeek(w, VIEW) : 0;
     return capOff(w, VIEW) ? [] : [m > c.h * 60 && {who:nameOf(w), mins:m, c, lbl:partBreak(w, VIEW) ? "on class days" : capWhere(c), cap:c.h * 60},
       wk > WEEK_MAX && {who:nameOf(w), mins:wk, c, lbl:"on campus this week", cap:WEEK_MAX}].filter(Boolean);
   });
