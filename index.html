@@ -141,6 +141,8 @@
   .ev:hover .grip.bot{background:linear-gradient(transparent,currentColor)}
   .ev.a{background:var(--a-soft);border-color:var(--a-line);color:var(--a-text)}
   .ev.b{background:var(--b-soft);border-color:var(--b-line);color:var(--b-text)}
+  .ev.away{border-style:solid;border-width:1px 1px 1px 3px;z-index:2}
+  .ev.away strong{color:var(--text)}
   .ev.clash{outline:1.5px dashed var(--warn);outline-offset:-1.5px}
   .ev .cw{position:absolute;top:2px;right:3px;font-size:10px;line-height:1;color:var(--warn);pointer-events:none}
   .clashnote{margin-bottom:10px}
@@ -863,7 +865,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026120303;
+const APP_V = 2026120401;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2398,6 +2400,10 @@ function renderGrid(){
       n.style.left = `calc(${laneL + c*laneW}% + 2px)`;
       n.style.width = `calc(${laneW}% - 4px)`;
       n.style.borderLeft = "3px solid " + placeColor(e.kind);
+      // time away fills solid in its own colour, so it reads as one block over the free-time shading
+      if(placeGroup(e.kind) === "away"){ n.classList.add("away");
+        n.style.background = `color-mix(in srgb, ${placeColor(e.kind)} 30%, var(--panel))`;
+        n.style.borderColor = placeColor(e.kind); }
       n.appendChild(el("i","grip top"));
       n.appendChild(el("i","grip bot"));
       n.dataset.id = e.id;
