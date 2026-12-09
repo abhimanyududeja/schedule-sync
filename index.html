@@ -146,9 +146,6 @@
   .ev.clash{outline:1.5px dashed var(--warn);outline-offset:-1.5px}
   .ev .cw{position:absolute;top:2px;right:3px;font-size:10px;line-height:1;color:var(--warn);pointer-events:none}
   .clashnote{margin-bottom:10px}
-  .swapnote{margin-bottom:10px}
-  .ev.swap{background-image:repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--text) 9%, transparent) 6px 12px);border-style:dashed}
-  .ev .swaptag{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.3px;color:var(--c-text, var(--text))}
   .ev.c{background:var(--c-soft);border-color:var(--c-line);color:var(--c-text)}
   .hcard.c{--who:var(--c)} .dot.c{background:var(--c)}
   .sw.c{background:var(--c-soft);border-color:var(--c-line)}
@@ -639,7 +636,6 @@
     </span>
   </div>
   <div class="note warn clashnote" id="clashNote" style="display:none"></div>
-  <div class="note swapnote" id="swapNote" style="display:none"></div>
   <div class="daystrip" id="daystrip"></div>
   <div class="card gridwrap"><div class="grid" id="grid"></div></div>
 </section>
@@ -869,7 +865,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026120801;
+const APP_V = 2026120802;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1072,12 +1068,8 @@ function tiredMornings(person, iso, list = weekEvents(iso)){
 /* Two blocks of the same person's that overlap on the same day: two jobs at
    once, or a shift on top of a class. Back to back (one ends as the next
    starts) is fine. Returns each clash once, earlier block first. */
-/* A shift up for swap is still yours until someone takes it, but you're already
-   trying to give it away, so it isn't flagged as a clash. A one-off block carries
-   swap: true; a repeating one lists the weeks it's up for swap in swapOn. */
-const isSwap = (e, iso = VIEW) => e.week === null ? !!(e.swapOn && e.swapOn.includes(iso)) : !!e.swap;
 // a co-op meeting taken while away on a trip is planned, not a clash
-const okTogether = (x, y) => isSwap(x) || isSwap(y) || [x, y].some(e => placeGroup(e.kind) === "away") && [x, y].some(e => placeGroup(e.kind) === "coop");
+const okTogether = (x, y) => [x, y].some(e => placeGroup(e.kind) === "away") && [x, y].some(e => placeGroup(e.kind) === "coop");
 function clashesIn(list){
   const out = [], byDay = new Map();
   list.forEach(e => { const k = e.person + "|" + e.day; (byDay.get(k) || byDay.set(k, []).get(k)).push(e); });
@@ -1762,9 +1754,7 @@ function sharedAway(d){
 function busyOf(who, d){
   const mine = weekEvents(VIEW).filter(e => e.person === who && e.day === d), span = e => [e.start, e.end];
   const away = mine.filter(e => placeGroup(e.kind) === "away"), shared = away.length ? sharedAway(d) : [];
-  // a shift up for swap during a trip you're on together is one you're giving away
-  const soft = e => placeGroup(e.kind) === "away" || isSwap(e);
-  return merge(mine.filter(e => !soft(e)).map(span).concat(subtract(merge(mine.filter(soft).map(span)), shared)));
+  return merge(mine.filter(e => placeGroup(e.kind) !== "away").map(span).concat(subtract(merge(away.map(span)), shared)));
 }
 /* A blank or inverted waking window would silently zero out the whole week,
    so fall back to the full day and let badWake() surface the problem. */
@@ -1974,7 +1964,6 @@ function openEdit(e, isNew){
         <option value="week">Just this week (${weekDates(VIEW)})</option>
         <option value="all">Every week</option></select></div>` : ""}
     </div>
-    <label class="unp eSwapWrap" style="margin:-4px 0 12px;display:${isNew ? "none" : "flex"}"><input type="checkbox" class="eSwap"> Up for swap: still mine until someone takes it</label>
     <div class="eImpact"></div>
     <div class="row">
       <button class="btn eSave">${isNew ? "Add this shift" : "Save changes"}</button>
@@ -2013,7 +2002,6 @@ function openEdit(e, isNew){
   };
   q("eKind").addEventListener("change", syncEditStation); syncEditStation();
   q("eTitle").value = e.title;
-  q("eSwap").checked = !isNew && isSwap(e);
 
   /* The same block often runs on more than one day: a daily standup is Monday
      to Friday, kept as five blocks. Only the day you opened is lit, so an edit
@@ -2106,7 +2094,7 @@ function openEdit(e, isNew){
       [e, ...twins].filter(o => days.includes(o.day)).forEach(o => { const m = mateOf(o); skipWeek(o); if(m && o.day < 6) skipWeek(m); });
       days.forEach(d => {
         S.events.push(touch({id: newId(), person: q("eWho").value, kind: place, title,
-          day: d, start: s, end: Math.min(en, 1440), week: VIEW, ...(station ? {station} : {}), ...(q("eSwap").checked ? {swap: true} : {})}));
+          day: d, start: s, end: Math.min(en, 1440), week: VIEW, ...(station ? {station} : {})}));
         if(en > 1440) S.events.push(touch({id: newId(), person: q("eWho").value, kind: place, title,
           day: (d + 1) % 7, start: 0, end: en - 1440, week: morningWeek(VIEW, d), ...(station ? {station} : {})}));
       });
@@ -2130,11 +2118,6 @@ function openEdit(e, isNew){
       if(t) e.to = t; else delete e.to;
     }
     else { delete e.from; delete e.to; }
-    const setSwap = (o, on) => {
-      if(o.week === null){ const l = new Set(o.swapOn || []); on ? l.add(VIEW) : l.delete(VIEW); if(l.size) o.swapOn = [...l]; else delete o.swapOn; delete o.swap; }
-      else { if(on) o.swap = true; else delete o.swap; delete o.swapOn; }
-    };
-    setSwap(e, q("eSwap").checked);
     touch(e);
     if(isNew) S.events.push(e);
 
@@ -2357,14 +2340,10 @@ function renderStrip(){
 function renderClashNote(){
   const list = clashesIn(weekEvents(VIEW).filter(e => people().includes(e.person)))
     .sort((x, y) => x.a.day - y.a.day || x.a.start - y.a.start);
-  const box = $("#clashNote"), sw = $("#swapNote");
+  const box = $("#clashNote");
   box.style.display = list.length ? "" : "none";
   box.innerHTML = list.length ? `<b>⚠ ${list.length} clash${list.length === 1 ? "" : "es"} this week:</b> ` + list.map(({a, b, mins}) =>
     `${escapeHTML(nameOf(a.person))} · ${DAYS[a.day]}: ${escapeHTML(blockText(a))} overlaps ${escapeHTML(blockText(b))} by ${dur(mins)}`).join("; ") : "";
-  const ups = weekEvents(VIEW).filter(e => people().includes(e.person) && isSwap(e)).sort((x, y) => x.day - y.day || x.start - y.start);
-  sw.style.display = ups.length ? "" : "none";
-  sw.innerHTML = ups.length ? `<b>⇄ Up for swap:</b> ` + ups.map(e => `${escapeHTML(nameOf(e.person))} · ${DAYS[e.day]}: ${escapeHTML(blockText(e))}`).join("; ") +
-    `. Still yours until someone takes it: delete it once it's swapped.` : "";
 }
 function renderGrid(){
   renderClashNote();
@@ -2416,9 +2395,8 @@ function renderGrid(){
     for(const e of dayEvents.filter(x => lanes.includes(x.person)).sort((x,y) => x.start-y.start)){
       const tall = (e.end-e.start)*PX > 42, clash = clashWith.get(e);
       const {c, n:ncols} = slots.get(e), laneL = lanes.indexOf(e.person) * share, laneW = share/ncols;
-      const sw = isSwap(e);
-      const n = el("div","ev " + e.person + (e.week === null ? " rep" : "") + (clash ? " clash" : "") + (sw ? " swap" : ""),
-        `<strong>${escapeHTML(e.title)}</strong><em>${fmt(e.start)}–${fmt(e.end)}</em>${sw ? `<em class="swaptag">⇄ UP FOR SWAP</em>` : ""}` +
+      const n = el("div","ev " + e.person + (e.week === null ? " rep" : "") + (clash ? " clash" : ""),
+        `<strong>${escapeHTML(e.title)}</strong><em>${fmt(e.start)}–${fmt(e.end)}</em>` +
         (tall ? `<em class="pl" style="color:${placeColor(e.kind)}">${escapeHTML(placeName(e.kind))}</em>` : ""));
       n.style.top = (e.start-lo)*PX + "px";
       n.style.height = Math.max(16,(e.end-e.start)*PX - 2) + "px";
@@ -2435,7 +2413,7 @@ function renderGrid(){
       n.title = `${nameOf(e.person)} · ${placeName(e.kind)}${e.station ? " · " + stationLabel(e.station) : ""} · ${e.title} · ${fmt(e.start)}–${fmt(e.end)}` +
                 (e.week === null ? "\nRepeats every week" + (e.from ? " from " + weekDates(e.from) : "") + (e.to ? " until " + weekDates(e.to) : "")
                                  : "\nJust this week") +
-                (clash ? "\n⚠ Overlaps " + clash.map(blockText).join(" and ") : "") + (sw ? "\n⇄ Up for swap" : "") + "\nClick to edit";
+                (clash ? "\n⚠ Overlaps " + clash.map(blockText).join(" and ") : "") + "\nClick to edit";
       if(clash) n.appendChild(el("b","cw","⚠"));
       n.onclick = ev => {
         if(dragMoved) return;                       // finished a drag, not a click
