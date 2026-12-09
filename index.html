@@ -865,7 +865,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026120802;
+const APP_V = 2026120901;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2538,6 +2538,8 @@ function hoursFor(person, iso, keep = () => true){
     // overnight extra; the hour before midnight of one that starts late (11pm-7am) is paid as usual
     const night = allNight(r);
     if(night && by[r.kind]) by[r.kind].night += r.len - runNightOf(r);
+    // a day shift that starts before 8am (a 7am start) is not an overnight shift: no extra
+    else if(by[r.kind]) by[r.kind].night = Math.max(0, by[r.kind].night - runNightOf(r));
     if(!jobHas(r.kind, "brk")) return;
     if(r.end === 1440 && after(r)) return;       // the break goes with the morning part
     const tail = r.start === 0 ? before(r) : null;
@@ -2546,7 +2548,7 @@ function hoursFor(person, iso, keep = () => true){
     if(!by[k]) return;
     by[k].mins = Math.max(0, by[k].mins - BREAK_MINS);
     // an M or D shift is all overnight, so its unpaid half hour comes out of the overnight hours
-    const runNight = night ? r.len : runNightOf(r);
+    const runNight = night ? r.len : 0;   // a day shift has no overnight hours left to take it from
     by[k].night = Math.max(0, by[k].night - BREAK_MINS * runNight / r.len);
     by[k].breaks++;
   });
