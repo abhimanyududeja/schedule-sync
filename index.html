@@ -865,7 +865,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026120901;
+const APP_V = 2026121101;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1043,7 +1043,9 @@ function dayLimits(w, iso){
   return out;
 }
 // a university break lifts an on-campus cap, never an all-work one
-const capOff = (w, iso) => !capOf(w).h || (capOf(w).scope === "campus" && breakWeek(iso));
+// a break never removes the cap altogether: break days come out of the weekly cap and
+// the whole week stays under 40h (see WEEK_MAX), so only "no cap set" switches it off
+const capOff = (w, iso) => !capOf(w).h;
 /* Weeks with no 20h limit (F-1 students may work full time over official
    breaks), kept as [first day, last day] pairs under Settings. A week whose
    weekdays all fall inside one is unlimited. */
@@ -2560,6 +2562,20 @@ const nightOf = (w, k) => (S.pay && S.pay.night[w][k]) || 0;
 const tipOf   = (w, k) => (S.pay && S.pay.tip[w][k]) || 0;
 const isUnpaid = (w, k) => !!(S.pay && S.pay.unpaid[w][k]);
 const hasRates = w => !!S.pay && (Object.keys(S.pay.rate[w]).length + Object.keys(S.pay.unpaid[w]).length) > 0;
+/* Holiday rates: on these days a job pays a flat hourly rate, overnight extra
+   included, instead of its usual one. Kept under pay as {from, to, rate, kinds}. */
+const holidaysOf = () => (S.pay && Array.isArray(S.pay.holidays) ? S.pay.holidays : [])
+  .filter(h => h && /^\d{4}-\d{2}-\d{2}$/.test(h.from) && /^\d{4}-\d{2}-\d{2}$/.test(h.to) && +h.rate > 0 && Array.isArray(h.kinds));
+function holidayExtra(w, iso, keep = () => true){
+  let extra = 0;
+  holidaysOf().forEach(h => h.kinds.forEach(k => {
+    if(isUnpaid(w, k) || !rateOf(w, k)) return;
+    const on = e => { const d = isoOf(addDays(parseISO(iso), e.day)); return e.kind === k && d >= h.from && d <= h.to && keep(e, iso); };
+    const v = hoursFor(w, iso, on)[k]; if(!v || !v.mins) return;
+    extra += v.mins / 60 * +h.rate - (v.mins / 60 * rateOf(w, k) + v.night / 60 * nightOf(w, k));
+  }));
+  return extra;
+}
 /* One job's money for the week: base, the overnight extra, and tips. */
 function jobPay(w, k, v){
   if(isUnpaid(w, k) || !rateOf(w, k)) return {base:0, night:0, tips:0, total:0};
@@ -2578,6 +2594,7 @@ function payFor(w, iso, keep){
     const j = jobPay(w, k, v);
     gross += j.total; tips += j.tips;
   });
+  gross += holidayExtra(w, iso, keep ? (e => keep(e)) : undefined);
   const r2 = x => Math.round(x * 100) / 100;
   return {gross: r2(gross), tips: r2(tips), missing};
 }
@@ -2636,8 +2653,8 @@ function renderHours(){
          ${ceil ? dur(split.campus) : dur(counted)}<span class="est">${!c.h ? "no cap set" : free ? "break week" : "of " + dur(ceil ? WEEK_MAX : cap)}</span>
          ${c.h ? `<div class="cap${free ? " open" : ""}"><i style="width:${free ? 100 : Math.min(100, (ceil ? split.campus / WEEK_MAX : counted / cap) * 100)}%"></i></div>` : ""}
          <small>${!c.h ? "Set a weekly cap under Settings → People" : free ? "University break: no cap this week"
-           : brk.length ? `<b>${dayRun(DAYS.map((_, i) => i).filter(i => !brk.includes(i)))}</b>, class ${7 - brk.length === 1 ? "day" : "days"}: ${dur(counted)} of ${dur(cap)} · ${
-               counted > cap ? dur(counted - cap) + " over" : counted === cap ? "full" : dur(cap - counted) + " left"}<br><b>${dayRun(brk)}</b>, break ${brk.length === 1 ? "day" : "days"}: ${
+           : brk.length ? `${brk.length < 7 ? `<b>${dayRun(DAYS.map((_, i) => i).filter(i => !brk.includes(i)))}</b>, class ${7 - brk.length === 1 ? "day" : "days"}: ${dur(counted)} of ${dur(cap)} · ${
+               counted > cap ? dur(counted - cap) + " over" : counted === cap ? "full" : dur(cap - counted) + " left"}<br>` : ""}<b>${dayRun(brk)}</b>, break ${brk.length === 1 ? "day" : "days"}: ${
                dur(brkMins)} · doesn't count toward the ${dur(cap)}, ${DAY_MAX / 60}h a day at most${ceil ? `<br><b>Whole week</b>: ${
                split.campus > WEEK_MAX ? dur(split.campus - WEEK_MAX) + " over" : dur(WEEK_MAX - split.campus) + " left"} under the ${dur(WEEK_MAX)} ceiling<br><span class="faint">Over ${dur(WEEK_MAX)} needs written permission. Whether ${dur(cap)} covers only the class days is your employer's call: check before going past it.</span>` : ""}`
            : over ? `${dur(counted - cap)} over the cap`
@@ -2737,6 +2754,7 @@ function payRange(w, pr, start, end, keep = () => true){
       if(!rateOf(w, k)){ if(v.mins) missing.set(k, (missing.get(k) || 0) + v.mins); return; }
       const j = jobPay(w, k, v); gross += j.total; tips += j.tips;
     });
+    gross += holidayExtra(w, iso, inside);
   }
   return {gross, tips, mins, missing, jobs};
 }
