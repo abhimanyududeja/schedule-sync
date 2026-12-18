@@ -865,7 +865,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026121801;
+const APP_V = 2026121802;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -3295,7 +3295,10 @@ function taxYear(w, y){
       if(d.getTime() > now.getTime() && !weekEvents(isoOf(d)).some(e => e.person === w && c.pr.kinds.includes(e.kind))) n++;
     return t + n;
   }, 0);
-  const weeks = (y === now.getFullYear() && end.getTime() > from ? (end.getTime() - from) / (7 * DAY) : 0) + blank;
+  // after the last payday of the year, work is paid in January and taxed next year; only a job
+  // with no pay schedule (paydays unknown) still needs the rest of the year guessed at the pace
+  const unknown = payrollsOf(w).some(pr => pr.loose);
+  const weeks = (unknown && y === now.getFullYear() && end.getTime() > from ? (end.getTime() - from) / (7 * DAY) : 0) + blank;
   const more = pace * weeks;
   const yr = {gross: so.gross + sum(ahead, "gross") + more, fed: so.fed + sum(ahead, "fed") + more * ratio.fed,
               st: so.st + sum(ahead, "st") + more * ratio.st};
