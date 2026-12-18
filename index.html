@@ -336,6 +336,10 @@
   .slipread .lines{margin:6px 0;padding-left:16px}
   .slipread .row{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .paysum{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+  .weeknote{margin:0 0 12px;font-size:13px;color:var(--dim)}
+  .weeknote summary{cursor:pointer;padding:6px 2px}
+  .weeknote summary b{color:var(--text)}
+  .weeknote textarea{width:100%;margin-top:6px;font:inherit;font-size:13px;line-height:1.5;resize:vertical}
   .payask .note{margin-bottom:12px;padding:12px 14px;position:relative}
   .payask .pahead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;color:var(--dim);font-size:13px;padding-right:30px}
   .payask .pahead b{font-size:14px}
@@ -603,6 +607,8 @@
 <!-- ============ WEEK ============ -->
 <section class="view on" id="v-week">
   <div class="payask" id="payAskWeek"></div>
+  <details class="weeknote" id="weekNote"><summary><b>Notes</b> <span id="weekNoteFirst"></span></summary>
+    <textarea id="weekNoteText" rows="7" maxlength="3000" placeholder="Anything you both want to keep in mind: deadlines, routines, reminders"></textarea></details>
   <details class="card addcard" id="addCard" open>
     <summary>Add a block</summary>
     <div class="row">
@@ -866,7 +872,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026121806;
+const APP_V = 2026121808;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1380,6 +1386,7 @@ function mergeStates(local, remote){
     pay, pm:payer.pm||0,
     events, tomb:[...tomb].map(([k,t]) => ({k,t})), feeds:[...feeds.values()],
     sm:newer.sm||0, nameA:newer.nameA, nameB:newer.nameB, crew:newer.crew || {},
+    note: ((remote.note || {}).m || 0) > ((local.note || {}).m || 0) ? remote.note : local.note,
     wakeA:newer.wakeA, sleepA:newer.sleepA, wakeB:newer.wakeB, sleepB:newer.sleepB
   });
 }
@@ -1523,7 +1530,7 @@ function compactTomb(d){
 /* Everything that actually travels between the two laptops. Used to decide
    whether a push is worth making at all. */
 const syncSig = d => JSON.stringify([d.events, d.tomb, d.feeds, d.sm,
-  d.nameA, d.nameB, d.wakeA, d.sleepA, d.wakeB, d.sleepB, d.crew, d.pay, d.pm]);
+  d.nameA, d.nameB, d.wakeA, d.sleepA, d.wakeB, d.sleepB, d.crew, d.pay, d.pm, d.note]);
 
 /* A stamp check is ~60 bytes; the document is ~17 KB. Only pull the document
    when the stamp says it changed. */
@@ -3491,7 +3498,20 @@ document.addEventListener("change", ev => {
   save(); syncSoon(); renderAll(); renderPay(true);
 });
 
+/* One shared note on the Week page, folded to a single line until opened. */
+function renderWeekNote(){
+  const t = (S.note && S.note.t) || "", box = $("#weekNoteText");
+  if(document.activeElement !== box) box.value = t;
+  const first = t.split("\n").find(x => x.trim()) || "";
+  $("#weekNoteFirst").textContent = first ? "· " + (first.length > 70 ? first.slice(0, 70) + "…" : first) : "· add one";
+}
+let NOTE_T = 0;
+$("#weekNoteText").addEventListener("input", () => {
+  S.note = {t: $("#weekNoteText").value, m: Date.now()};
+  clearTimeout(NOTE_T); NOTE_T = setTimeout(() => { save(); syncSoon(); renderWeekNote(); }, 600);
+});
 function renderAll(){
+  renderWeekNote();
   renderPeople();
   ["#fPerson","#pWhoA"].forEach(()=>{});
   ["#fPerson","#feedWho"].forEach(id => {
