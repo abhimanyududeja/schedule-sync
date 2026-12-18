@@ -866,7 +866,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026121804;
+const APP_V = 2026121806;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2415,6 +2415,8 @@ function renderGrid(){
       n.style.left = `calc(${laneL + c*laneW}% + 2px)`;
       n.style.width = `calc(${laneW}% - 4px)`;
       n.style.borderLeft = "3px solid " + placeColor(e.kind);
+      // paid leave sits over a trip or free-time shading, so it gets a solid backing to look like any other shift
+      if(lv) n.style.backgroundColor = `color-mix(in srgb, var(--${e.person}) 20%, var(--panel))`;
       // time away fills solid in its own colour, so it reads as one block over the free-time shading
       if(placeGroup(e.kind) === "away"){ n.classList.add("away");
         n.style.background = `color-mix(in srgb, ${placeColor(e.kind)} 30%, var(--panel))`;
@@ -2811,6 +2813,7 @@ function paychecksFor(w, lo, hi){
     for(let n = n0; periodOf(pr, n).payday <= hi; n++){
       const p = periodOf(pr, n);
       if(p.payday < lo || p.payday > hi) continue;
+      if(pr.until && isoOf(p.payday) > pr.until) break;   // a job you left: its last paycheck has been paid
       const r = payRange(w, pr, p.start, p.end);
       const done = payRange(w, pr, p.start, p.end, (e, iso) => shiftEndsAt(iso, e) <= now);
       rows.push({...p, ...r, net: net(r.gross), doneNet: net(done.gross),
