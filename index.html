@@ -143,6 +143,8 @@
   .ev.b{background:var(--b-soft);border-color:var(--b-line);color:var(--b-text)}
   .ev.away{border-style:solid;border-width:1px 1px 1px 3px;z-index:2}
   .ev.away strong{color:var(--text)}
+  .ev.leave{opacity:.6;border-style:dashed}
+  .ev .lvtag{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.3px}
   .ev.clash{outline:1.5px dashed var(--warn);outline-offset:-1.5px}
   .ev .cw{position:absolute;top:2px;right:3px;font-size:10px;line-height:1;color:var(--warn);pointer-events:none}
   .clashnote{margin-bottom:10px}
@@ -865,7 +867,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026121802;
+const APP_V = 2026121803;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1071,7 +1073,12 @@ function tiredMornings(person, iso, list = weekEvents(iso)){
    once, or a shift on top of a class. Back to back (one ends as the next
    starts) is fine. Returns each clash once, earlier block first. */
 // a co-op meeting taken while away on a trip is planned, not a clash
-const okTogether = (x, y) => [x, y].some(e => placeGroup(e.kind) === "away") && [x, y].some(e => placeGroup(e.kind) === "coop");
+/* Paid leave (a sick day): the shift is still paid and still counted in the week's
+   hours, to stay on the safe side of a cap, but you aren't there, so it never
+   clashes and never makes you busy. leave: true on the block. */
+const isLeave = e => !!e.leave;
+const okTogether = (x, y) => isLeave(x) || isLeave(y) ||
+  ([x, y].some(e => placeGroup(e.kind) === "away") && [x, y].some(e => placeGroup(e.kind) === "coop"));
 function clashesIn(list){
   const out = [], byDay = new Map();
   list.forEach(e => { const k = e.person + "|" + e.day; (byDay.get(k) || byDay.set(k, []).get(k)).push(e); });
@@ -1754,7 +1761,7 @@ function sharedAway(d){
     per.map(list => merge(list.filter(e => e.title === t).map(e => [e.start, e.end]))).reduce((p, q) => intersect(p, q))));
 }
 function busyOf(who, d){
-  const mine = weekEvents(VIEW).filter(e => e.person === who && e.day === d), span = e => [e.start, e.end];
+  const mine = weekEvents(VIEW).filter(e => e.person === who && e.day === d && !isLeave(e)), span = e => [e.start, e.end];
   const away = mine.filter(e => placeGroup(e.kind) === "away"), shared = away.length ? sharedAway(d) : [];
   return merge(mine.filter(e => placeGroup(e.kind) !== "away").map(span).concat(subtract(merge(away.map(span)), shared)));
 }
@@ -1966,6 +1973,7 @@ function openEdit(e, isNew){
         <option value="week">Just this week (${weekDates(VIEW)})</option>
         <option value="all">Every week</option></select></div>` : ""}
     </div>
+    <label class="unp" style="margin:-4px 0 12px;display:flex"><input type="checkbox" class="eLeave"> Paid leave (sick day): still paid and counted in hours, but not working</label>
     <div class="eImpact"></div>
     <div class="row">
       <button class="btn eSave">${isNew ? "Add this shift" : "Save changes"}</button>
@@ -2004,6 +2012,7 @@ function openEdit(e, isNew){
   };
   q("eKind").addEventListener("change", syncEditStation); syncEditStation();
   q("eTitle").value = e.title;
+  q("eLeave").checked = isLeave(e);
 
   /* The same block often runs on more than one day: a daily standup is Monday
      to Friday, kept as five blocks. Only the day you opened is lit, so an edit
@@ -2096,7 +2105,7 @@ function openEdit(e, isNew){
       [e, ...twins].filter(o => days.includes(o.day)).forEach(o => { const m = mateOf(o); skipWeek(o); if(m && o.day < 6) skipWeek(m); });
       days.forEach(d => {
         S.events.push(touch({id: newId(), person: q("eWho").value, kind: place, title,
-          day: d, start: s, end: Math.min(en, 1440), week: VIEW, ...(station ? {station} : {})}));
+          day: d, start: s, end: Math.min(en, 1440), week: VIEW, ...(station ? {station} : {}), ...(q("eLeave").checked ? {leave: true} : {})}));
         if(en > 1440) S.events.push(touch({id: newId(), person: q("eWho").value, kind: place, title,
           day: (d + 1) % 7, start: 0, end: en - 1440, week: morningWeek(VIEW, d), ...(station ? {station} : {})}));
       });
@@ -2120,6 +2129,7 @@ function openEdit(e, isNew){
       if(t) e.to = t; else delete e.to;
     }
     else { delete e.from; delete e.to; }
+    if(q("eLeave").checked) e.leave = true; else delete e.leave;
     touch(e);
     if(isNew) S.events.push(e);
 
@@ -2397,8 +2407,9 @@ function renderGrid(){
     for(const e of dayEvents.filter(x => lanes.includes(x.person)).sort((x,y) => x.start-y.start)){
       const tall = (e.end-e.start)*PX > 42, clash = clashWith.get(e);
       const {c, n:ncols} = slots.get(e), laneL = lanes.indexOf(e.person) * share, laneW = share/ncols;
-      const n = el("div","ev " + e.person + (e.week === null ? " rep" : "") + (clash ? " clash" : ""),
-        `<strong>${escapeHTML(e.title)}</strong><em>${fmt(e.start)}–${fmt(e.end)}</em>` +
+      const lv = isLeave(e);
+      const n = el("div","ev " + e.person + (e.week === null ? " rep" : "") + (clash ? " clash" : "") + (lv ? " leave" : ""),
+        `<strong>${escapeHTML(e.title)}</strong><em>${fmt(e.start)}–${fmt(e.end)}</em>${lv ? `<em class="lvtag">PAID LEAVE</em>` : ""}` +
         (tall ? `<em class="pl" style="color:${placeColor(e.kind)}">${escapeHTML(placeName(e.kind))}</em>` : ""));
       n.style.top = (e.start-lo)*PX + "px";
       n.style.height = Math.max(16,(e.end-e.start)*PX - 2) + "px";
@@ -2415,7 +2426,7 @@ function renderGrid(){
       n.title = `${nameOf(e.person)} · ${placeName(e.kind)}${e.station ? " · " + stationLabel(e.station) : ""} · ${e.title} · ${fmt(e.start)}–${fmt(e.end)}` +
                 (e.week === null ? "\nRepeats every week" + (e.from ? " from " + weekDates(e.from) : "") + (e.to ? " until " + weekDates(e.to) : "")
                                  : "\nJust this week") +
-                (clash ? "\n⚠ Overlaps " + clash.map(blockText).join(" and ") : "") + "\nClick to edit";
+                (clash ? "\n⚠ Overlaps " + clash.map(blockText).join(" and ") : "") + (lv ? "\nPaid leave: paid and counted in hours, not worked" : "") + "\nClick to edit";
       if(clash) n.appendChild(el("b","cw","⚠"));
       n.onclick = ev => {
         if(dragMoved) return;                       // finished a drag, not a click
@@ -2518,8 +2529,9 @@ function hoursFor(person, iso, keep = () => true){
   // time away (a trip, a holiday) blocks the calendar but is not work
   weekEvents(iso).filter(e => e.person === person && placeGroup(e.kind) !== "away" && keep(e)).forEach(e => {
     const k = e.kind || "other";
-    if(!by[k]) by[k] = {mins:0, shifts:0, breaks:0, night:0};
+    if(!by[k]) by[k] = {mins:0, shifts:0, breaks:0, night:0, leave:0};
     by[k].mins += realMins(iso, e);
+    if(isLeave(e)) by[k].leave += realMins(iso, e);
     by[k].night += Math.max(0, nightMins(e) + clockGain(iso, e));
     by[k].shifts++;
   });
@@ -2579,7 +2591,7 @@ function holidayExtra(w, iso, keep = () => true){
 /* One job's money for the week: base, the overnight extra, and tips. */
 function jobPay(w, k, v){
   if(isUnpaid(w, k) || !rateOf(w, k)) return {base:0, night:0, tips:0, total:0};
-  const base = v.mins / 60 * rateOf(w, k), night = v.night / 60 * nightOf(w, k), tips = v.mins / 60 * tipOf(w, k);
+  const base = v.mins / 60 * rateOf(w, k), night = v.night / 60 * nightOf(w, k), tips = Math.max(0, v.mins - (v.leave || 0)) / 60 * tipOf(w, k);   // no tips on a sick day
   return {base, night, tips, total: base + night + tips};
 }
 const money = n => "$" + n.toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
