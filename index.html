@@ -866,7 +866,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026121807;
+const APP_V = 2026121806;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -885,7 +885,7 @@ const PALETTE = ["#7cc4ff","#3ddc97","#c39bff","#ffb45c","#f87171","#fb923c","#2
 /* the pale ones vanish on white, so light mode gets a deeper set */
 const PALETTE_LIGHT = ["#1d4ed8","#047857","#6d28d9","#a35a06","#b91c1c","#9a3412","#0e7490","#be185d"];
 const OTHER_COLOR = {dark:"#8b93a7", light:"#475569"};
-const GROUPS = [["campus","On campus"], ["off","Off campus"], ["coop","Co-op or internship"], ["other","Other"], ["away","Away (not work)"], ["note","Reminder (not work)"]];
+const GROUPS = [["campus","On campus"], ["off","Off campus"], ["coop","Co-op or internship"], ["other","Other"], ["away","Away (not work)"]];
 /* Starting points for a new job. The Northeastern RSO one knows its stations,
    fixed shifts, the unpaid half hour on 8h+ runs and the overnight extra. */
 const JOB_TEMPLATES = [
@@ -895,8 +895,7 @@ const JOB_TEMPLATES = [
   ["off",    "Off-campus job",   {label:"Job", group:"off"}],
   ["coop",   "Co-op or internship", {label:"Co-op", group:"coop"}],
   ["other",  "Something else",   {label:"Job", group:"other"}],
-  ["away",   "Trip or time off (blocks the calendar, not counted as work)", {label:"Trip", group:"away"}],
-  ["note",   "Reminder (a deadline or heads-up: not work, doesn't make you busy)", {label:"Reminder", group:"note"}]
+  ["away",   "Trip or time off (blocks the calendar, not counted as work)", {label:"Trip", group:"away"}]
 ];
 const jobsOf = w => (S.pay && S.pay.jobs[w]) || [];
 const placesOf = w => jobsOf(w).filter(j => !j.hide).map(j => [j.k, j.label]).concat([["other","Other"]]);
@@ -1076,7 +1075,7 @@ function tiredMornings(person, iso, list = weekEvents(iso)){
 /* Paid leave (a sick day): the shift is still paid and still counted in the week's
    hours, to stay on the safe side of a cap, but you aren't there, so it never
    clashes and never makes you busy. leave: true on the block. */
-const isLeave = e => !!e.leave || placeGroup(e.kind) === "note";   // a reminder is never work either
+const isLeave = e => !!e.leave;
 const okTogether = (x, y) => isLeave(x) || isLeave(y) ||
   ([x, y].some(e => placeGroup(e.kind) === "away") && [x, y].some(e => placeGroup(e.kind) === "coop"));
 function clashesIn(list){
@@ -2012,7 +2011,7 @@ function openEdit(e, isNew){
   };
   q("eKind").addEventListener("change", syncEditStation); syncEditStation();
   q("eTitle").value = e.title;
-  q("eLeave").checked = !!e.leave;
+  q("eLeave").checked = isLeave(e);
 
   /* The same block often runs on more than one day: a daily standup is Monday
      to Friday, kept as five blocks. Only the day you opened is lit, so an edit
@@ -2409,7 +2408,7 @@ function renderGrid(){
       const {c, n:ncols} = slots.get(e), laneL = lanes.indexOf(e.person) * share, laneW = share/ncols;
       const lv = isLeave(e);
       const n = el("div","ev " + e.person + (e.week === null ? " rep" : "") + (clash ? " clash" : "") + (lv ? " leave" : ""),
-        `<strong>${escapeHTML(e.title)}</strong><em>${fmt(e.start)}–${fmt(e.end)}</em>${e.leave ? `<em class="lvtag">PAID LEAVE</em>` : ""}` +
+        `<strong>${escapeHTML(e.title)}</strong><em>${fmt(e.start)}–${fmt(e.end)}</em>${lv ? `<em class="lvtag">PAID LEAVE</em>` : ""}` +
         (tall ? `<em class="pl" style="color:${placeColor(e.kind)}">${escapeHTML(placeName(e.kind))}</em>` : ""));
       n.style.top = (e.start-lo)*PX + "px";
       n.style.height = Math.max(16,(e.end-e.start)*PX - 2) + "px";
@@ -2428,7 +2427,7 @@ function renderGrid(){
       n.title = `${nameOf(e.person)} · ${placeName(e.kind)}${e.station ? " · " + stationLabel(e.station) : ""} · ${e.title} · ${fmt(e.start)}–${fmt(e.end)}` +
                 (e.week === null ? "\nRepeats every week" + (e.from ? " from " + weekDates(e.from) : "") + (e.to ? " until " + weekDates(e.to) : "")
                                  : "\nJust this week") +
-                (clash ? "\n⚠ Overlaps " + clash.map(blockText).join(" and ") : "") + (e.leave ? "\nPaid leave: paid and counted in hours, not worked" : "") + "\nClick to edit";
+                (clash ? "\n⚠ Overlaps " + clash.map(blockText).join(" and ") : "") + (lv ? "\nPaid leave: paid and counted in hours, not worked" : "") + "\nClick to edit";
       if(clash) n.appendChild(el("b","cw","⚠"));
       n.onclick = ev => {
         if(dragMoved) return;                       // finished a drag, not a click
@@ -2511,7 +2510,7 @@ const realMins = (iso, e) => Math.max(0, e.end - e.start + clockGain(iso, e));
 function workRuns(person, iso, keep = () => true){
   const runs = [];
   const byDayKind = {};
-  weekEvents(iso).filter(e => e.person === person && !["away", "note"].includes(placeGroup(e.kind)) && keep(e)).forEach(e => {
+  weekEvents(iso).filter(e => e.person === person && placeGroup(e.kind) !== "away" && keep(e)).forEach(e => {
     const k = `${e.day}|${e.kind || "other"}`;
     (byDayKind[k] ||= []).push(e);
   });
@@ -2529,7 +2528,7 @@ function workRuns(person, iso, keep = () => true){
 function hoursFor(person, iso, keep = () => true){
   const by = {};
   // time away (a trip, a holiday) blocks the calendar but is not work
-  weekEvents(iso).filter(e => e.person === person && !["away", "note"].includes(placeGroup(e.kind)) && keep(e)).forEach(e => {
+  weekEvents(iso).filter(e => e.person === person && placeGroup(e.kind) !== "away" && keep(e)).forEach(e => {
     const k = e.kind || "other";
     if(!by[k]) by[k] = {mins:0, shifts:0, breaks:0, night:0, leave:0};
     by[k].mins += realMins(iso, e);
@@ -2924,7 +2923,7 @@ function cfgChange(i, kind){
     // RSO keeps one key, so two people who both work there share its stations and colour
     const k2 = t[0] === "rso" && !own && PIDS.some(x => x !== w && jobsOf(x).some(j => j.k === "rso")) ? "rso" : newJobKey(t[0] === "rso" ? "rso" : "");
     raw.jobs[w].push({k: k2, c: (jobOf(k2) || {}).c ?? c, ...t[2]});
-    if(["coop", "away", "note"].includes(t[2].group)) raw.unpaid[w][k2] = true;
+    if(t[2].group === "coop" || t[2].group === "away") raw.unpaid[w][k2] = true;
   } else if(kind === "jobdel"){
     const j = raw.jobs[w].find(x => x.k === k); if(!j) return;
     const used = S.events.some(e => e.person === w && e.kind === k);
