@@ -336,6 +336,7 @@
   .slipread .lines{margin:6px 0;padding-left:16px}
   .slipread .row{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .paysum{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+  .slipoff{font-size:11px;color:var(--warn);margin-left:6px}
   .weeknote{margin:0 0 12px;font-size:13px;color:var(--dim)}
   .weeknote summary{cursor:pointer;padding:6px 2px}
   .weeknote summary b{color:var(--text)}
@@ -872,7 +873,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026122001;
+const APP_V = 2026122002;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -3016,7 +3017,7 @@ function renderPay(force){
         <div class="camt"><b>${c.mins || c.actual ? money(c.net) : "–"}</b><span class="meta">${
           c.mins ? dur(c.mins) : "nothing scheduled yet"}${
           c.state === "paid" && !c.pr.cash && (c.mins || c.actual) ? `<button type="button" class="slip${c.actual ? " on" : ""}" data-slip="${w}|${checkKey(c)}"
-            title="${c.actual ? "From your payslip. Tap to change." : "Type in what the payslip says"}">${c.actual ? "Payslip ✓" : "+ Payslip"}</button>` : ""}<span class="state ${c.state}">${label[c.state]}</span></span></div>
+            title="${c.actual ? "From your payslip. Tap to change." : "Type in what the payslip says"}">${c.actual ? "Payslip ✓" : "+ Payslip"}</button>${c.actual && c.estGross != null && Math.abs(c.gross - c.estGross) >= 1 ? `<span class="slipoff" title="What the shifts on the calendar add up to, before tax">calendar ${money(c.estGross)}</span>` : ""}` : ""}<span class="state ${c.state}">${label[c.state]}</span></span></div>
       </div>${SLIP === `${w}|${checkKey(c)}` ? `
       <div class="slipform" data-w="${w}" data-key="${checkKey(c)}">
         <label>Before tax <span class="pre">$</span><input type="number" inputmode="decimal" step="0.01" min="0" class="sg" value="${c.gross.toFixed(2)}"></label>
@@ -3256,7 +3257,8 @@ document.addEventListener("click", ev => {
    income credit keeps to at most 10% of the amount over $8,000 until $14,000. */
 const TAXRULES = {
   2025: {std:15750, br:[[11925,.10],[48475,.12],[103350,.22],[Infinity,.24]]},
-  2026: {std:16100, br:[[12400,.10],[50400,.12],[105700,.22],[Infinity,.24]]}
+  2026: {std:16100, br:[[12400,.10],[50400,.12],[105700,.22],[Infinity,.24]]},
+  2027: {std:16600, br:[[12800,.10],[52025,.12],[109125,.22],[Infinity,.24]]}   // IRS IR-2026-133
 };
 const MA = {line:8000, exempt:4400, rate:.05, credit:.10, creditTo:14000};
 const rulesFor = y => TAXRULES[y] || TAXRULES[Math.max(...Object.keys(TAXRULES).map(Number))];
