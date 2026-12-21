@@ -872,7 +872,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026121808;
+const APP_V = 2026122001;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -1992,6 +1992,10 @@ function openEdit(e, isNew){
   const q = c => wrap.querySelector("." + c);
   q("eWho").value = e.person;
   fillPlaces(q("eKind"), e.person);
+  // a job you have left is hidden from the lists, but a shift you worked there keeps it
+  if(e.kind && ![...q("eKind").options].some(o => o.value === e.kind)){
+    const o = el("option"); o.value = e.kind; o.textContent = placeName(e.kind); q("eKind").prepend(o);
+  }
   q("eKind").value = e.kind;
   fillStations(q("eStation"), e.station || "");
   const mate0 = isNew ? undefined : mateOf(e), end0 = mate0 ? 1440 + mate0.end : e.end;
