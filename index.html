@@ -873,7 +873,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026122002;
+const APP_V = 2026122601;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -894,7 +894,7 @@ const PALETTE_LIGHT = ["#1d4ed8","#047857","#6d28d9","#a35a06","#b91c1c","#9a341
 const OTHER_COLOR = {dark:"#8b93a7", light:"#475569"};
 const GROUPS = [["campus","On campus"], ["off","Off campus"], ["coop","Co-op or internship"], ["other","Other"], ["away","Away (not work)"]];
 /* Starting points for a new job. The Northeastern RSO one knows its stations,
-   fixed shifts, the unpaid half hour on 8h+ runs and the overnight extra. */
+   fixed shifts, the unpaid half hour on runs over 6h and the overnight extra. */
 const JOB_TEMPLATES = [
   ["rso",    "Northeastern RSO", {label:"RSO", group:"campus", brk:true, night:true, st:true}],
   ["rsosup", "Northeastern RSO supervisor or shadow", {label:"RSO Shadow", group:"campus", brk:true, night:true, sup:true}],
@@ -2501,7 +2501,7 @@ function renderFree(){
 /* At a job set up with an unpaid break, a long unbroken stretch has 30 unpaid
    minutes in it, so an 8 hour shift is 7.5 paid hours. Back-to-back posts (A
    then B, C1 then C2) are one stretch, so the break comes off once. */
-const BREAK_AFTER = 8 * 60;      // a run this long or longer carries a break
+const BREAK_AFTER = 6 * 60;      // a run longer than this carries a 30-minute unpaid break (RSO: no more than 6h in a row without one)
 const BREAK_MINS  = 30;
 const NIGHT_START = 0, NIGHT_END = 8 * 60;  // the overnight window some jobs pay extra for
 const nightMins = e => Math.max(0, Math.min(e.end, NIGHT_END) - Math.max(e.start, NIGHT_START));
@@ -2570,7 +2570,7 @@ function hoursFor(person, iso, keep = () => true){
     if(!jobHas(r.kind, "brk")) return;
     if(r.end === 1440 && after(r)) return;       // the break goes with the morning part
     const tail = r.start === 0 ? before(r) : null;
-    if(r.len + (tail ? tail.len : 0) < BREAK_AFTER) return;
+    if(r.len + (tail ? tail.len : 0) <= BREAK_AFTER) return;
     const k = r.kind;
     if(!by[k]) return;
     by[k].mins = Math.max(0, by[k].mins - BREAK_MINS);
@@ -2878,7 +2878,7 @@ function rateRows(w){
       <span class="sub">${unpaid ? "" : `<i class="pre">$</i>${box(`data-k="${k}"`, rateOf(w, k), "rate")} /hr`}
         ${chk(`data-k="${k}" data-unpaid="1"`, unpaid, "Unpaid")}</span>
       ${unpaid ? "" : `<span class="sub opts">
-        ${chk(`${a} data-f="brk"`, j.brk, "30 min unpaid on 8h+ shifts")}
+        ${chk(`${a} data-f="brk"`, j.brk, "30 min unpaid on shifts over 6h")}
         <span class="grp">${chk(`${a} data-f="night"`, j.night, "Overnight extra")}${j.night ? `<i class="pre">+ $</i>${box(`data-k="${k}" data-night="1"`, nightOf(w, k), "0.00")} /hr, 12–8am` : ""}</span>
         <span class="grp">${chk(`${a} data-f="tips"`, j.tips, "Tips")}${j.tips ? `<i class="pre">+ $</i>${box(`data-k="${k}" data-tip="1"`, tipOf(w, k), "0.00")} /hr, roughly` : ""}</span></span>`}
     </div>`;
