@@ -873,7 +873,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026122601;
+const APP_V = 2026122701;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2530,11 +2530,12 @@ function workRuns(person, iso, keep = () => true){
     list.sort((a,b) => a.start - b.start);
     let cur = null;
     list.forEach(e => {
-      if(cur && e.start <= cur.end){ cur.end = Math.max(cur.end, e.end); cur.parts.push(e); }
-      else { cur = {day:e.day, start:e.start, end:e.end, kind:e.kind || "other", parts:[e]}; runs.push(cur); }
+      // a gap shorter than the 30-minute break (12pm, back at 12:12) doesn't end the stretch
+      if(cur && e.start < cur.end + BREAK_MINS){ cur.gap += Math.max(0, e.start - cur.end); cur.end = Math.max(cur.end, e.end); cur.parts.push(e); }
+      else { cur = {day:e.day, start:e.start, end:e.end, kind:e.kind || "other", parts:[e], gap:0}; runs.push(cur); }
     });
   });
-  runs.forEach(r => r.len = r.end - r.start + r.parts.reduce((t, e) => t + clockGain(iso, e), 0));
+  runs.forEach(r => r.len = r.end - r.start - r.gap + r.parts.reduce((t, e) => t + clockGain(iso, e), 0));
   return runs;
 }
 function hoursFor(person, iso, keep = () => true){
@@ -2573,10 +2574,12 @@ function hoursFor(person, iso, keep = () => true){
     if(r.len + (tail ? tail.len : 0) <= BREAK_AFTER) return;
     const k = r.kind;
     if(!by[k]) return;
-    by[k].mins = Math.max(0, by[k].mins - BREAK_MINS);
+    // the time already off between shifts counts toward the half hour
+    const off = Math.max(0, BREAK_MINS - (r.gap || 0));
+    by[k].mins = Math.max(0, by[k].mins - off);
     // an M or D shift is all overnight, so its unpaid half hour comes out of the overnight hours
     const runNight = night ? r.len : runNightOf(r);
-    by[k].night = Math.max(0, by[k].night - BREAK_MINS * runNight / r.len);
+    by[k].night = Math.max(0, by[k].night - off * runNight / r.len);
     by[k].breaks++;
   });
   return by;
