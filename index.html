@@ -873,7 +873,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026122701;
+const APP_V = 2026122702;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2574,8 +2574,8 @@ function hoursFor(person, iso, keep = () => true){
     if(r.len + (tail ? tail.len : 0) <= BREAK_AFTER) return;
     const k = r.kind;
     if(!by[k]) return;
-    // the time already off between shifts counts toward the half hour
-    const off = Math.max(0, BREAK_MINS - (r.gap || 0));
+    // a short gap (waiting on standby) is unpaid already; the full half-hour break still comes off on top
+    const off = BREAK_MINS;
     by[k].mins = Math.max(0, by[k].mins - off);
     // an M or D shift is all overnight, so its unpaid half hour comes out of the overnight hours
     const runNight = night ? r.len : runNightOf(r);
