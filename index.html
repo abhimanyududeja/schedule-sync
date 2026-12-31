@@ -873,7 +873,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026123101;
+const APP_V = 2026123102;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2762,6 +2762,15 @@ function payrollsOf(w){
   const loose = jobsOf(w).filter(j => !j.hide && !covered.has(j.k) && !isUnpaid(w, j.k) && rateOf(w, j.k)).map(j => j.k);
   return loose.length ? list.concat([{id:"pay", label:"Paycheck", kinds:loose, cycle:"2w", pay:"", lag:6, fed:0, state:0, over:0, extra:0, loose:true}]) : list;
 }
+/* New Year's Day, Juneteenth, Independence Day, Veterans Day and Christmas fall on
+   the same date every year; a payday on one of them, or on a weekend, is paid the
+   business day before (Christmas 2026 paid on 24 Dec, New Year 2027 on 31 Dec). */
+const FIXED_HOLIDAYS = ["01-01", "06-19", "07-04", "11-11", "12-25"];
+function payEarly(d){
+  let x = new Date(d);
+  while(x.getDay() === 0 || x.getDay() === 6 || FIXED_HOLIDAYS.includes(isoOf(x).slice(5))) x = addDays(x, -1);
+  return x;
+}
 /* A schedule without a payday yet pays on Fridays, counted from this week. */
 const firstPayday = pr => pr.pay ? parseISO(pr.pay) : addDays(parseISO(thisWeekStart()), 5);
 function periodOf(pr, n){
@@ -2829,7 +2838,9 @@ function paychecksFor(w, lo, hi){
     // early), stored as on: "YYYY-MM-DD"; that day decides which window and tax year it is in
     for(let n = n0; periodOf(pr, n).payday <= addDays(hi, 7); n++){
       const p = periodOf(pr, n), paid = (S.pay.actual[w][`${pr.id}:${isoOf(p.payday)}`] || {}).on;
-      if(paid && /^\d{4}-\d{2}-\d{2}$/.test(paid)) p.key = `${pr.id}:${isoOf(p.payday)}`, p.payday = parseISO(paid);
+      // payroll pays early when payday falls on a weekend or a fixed-date federal holiday
+      const day = paid && /^\d{4}-\d{2}-\d{2}$/.test(paid) ? parseISO(paid) : payEarly(p.payday);
+      if(isoOf(day) !== isoOf(p.payday)) p.key = `${pr.id}:${isoOf(p.payday)}`, p.sched = p.payday, p.payday = day;
       if(p.payday < lo || p.payday > hi) continue;
       if(pr.until && isoOf(p.payday) > pr.until) break;   // a job you left: its last paycheck has been paid
       const r = payRange(w, pr, p.start, p.end);
@@ -2973,10 +2984,10 @@ function cfgChange(i, kind){
 /* "paid every Friday", "paid every other Friday", or nothing if paydays wander. */
 function cadence(checks){
   const reg = checks.filter(c => c.pr.cycle !== "day");
-  const wd = new Set(reg.map(c => c.payday.getDay()));
+  const wd = new Set(reg.map(c => (c.sched || c.payday).getDay()));
   if(wd.size !== 1) return "";
-  const name = reg[0].payday.toLocaleDateString(undefined, {weekday:"long"});
-  return reg.some(c => c.pr.cycle === "1w") || new Set(reg.map(c => dayNum(c.payday) % 14)).size > 1
+  const name = (reg[0].sched || reg[0].payday).toLocaleDateString(undefined, {weekday:"long"});
+  return reg.some(c => c.pr.cycle === "1w") || new Set(reg.map(c => dayNum(c.sched || c.payday) % 14)).size > 1
     ? `paid every ${name}` : `paid every other ${name}`;
 }
 function renderPay(force){
