@@ -873,7 +873,7 @@ const KEY = "schedsync-v3", OLDKEY = "schedsync-v2", OLDKEY1 = "schedsync-v1";
 /* Which copy of the app this is. Bump it with every release. Each push stamps
    it on the shared calendar, and a tab still running an older copy reloads
    itself instead of syncing, so it can never write data back in an older shape. */
-const APP_V = 2026122702;
+const APP_V = 2026123101;
 /* Weeks run Sunday → Saturday, so a day index is exactly JS getDay(). */
 const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 /* [0,1,2] → "Sun–Tue"; a list with gaps is spelled out, [0,3] → "Sun, Wed". */
@@ -2817,7 +2817,7 @@ function withheld(w, pr, gross){
   return h.fed + h.st + h.oth;
 }
 const taxNote = (w, pr) => pr.cash ? "cash, nothing taken out" : pr.fed || pr.state ? "after tax, estimated" : "before tax";
-const checkKey = c => `${c.pr.id}:${isoOf(c.payday)}`;
+const checkKey = c => c.key || `${c.pr.id}:${isoOf(c.payday)}`;
 function paychecksFor(w, lo, hi){
   const now = Date.now(), out = [];
   payrollsOf(w).forEach(pr => {
@@ -2825,8 +2825,11 @@ function paychecksFor(w, lo, hi){
     if(pr.cycle === "day"){ out.push(...dayPay(w, pr, lo, hi, now, net)); return; }
     const n0 = Math.floor((dayNum(lo) - dayNum(firstPayday(pr))) / cycleDays(pr)) - 1;
     const rows = [];
-    for(let n = n0; periodOf(pr, n).payday <= hi; n++){
-      const p = periodOf(pr, n);
+    // a payslip can say it was paid on another day than the schedule (a holiday paid a day
+    // early), stored as on: "YYYY-MM-DD"; that day decides which window and tax year it is in
+    for(let n = n0; periodOf(pr, n).payday <= addDays(hi, 7); n++){
+      const p = periodOf(pr, n), paid = (S.pay.actual[w][`${pr.id}:${isoOf(p.payday)}`] || {}).on;
+      if(paid && /^\d{4}-\d{2}-\d{2}$/.test(paid)) p.key = `${pr.id}:${isoOf(p.payday)}`, p.payday = parseISO(paid);
       if(p.payday < lo || p.payday > hi) continue;
       if(pr.until && isoOf(p.payday) > pr.until) break;   // a job you left: its last paycheck has been paid
       const r = payRange(w, pr, p.start, p.end);
